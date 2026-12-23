@@ -2,7 +2,7 @@
 
 # رتّب
 
-تطبيق لويندوز يعيد تسمية المجلدات والملفات التي بداخلها بضغطة زر واحدة. يعمل على جهازك مباشرة، من دون متصفح ومن دون إنترنت.
+تطبيق لويندوز يرتب أسماء المجلدات والملفات التي بداخلها بضغطة زر واحدة: مستندات وصور ودروس وموسيقى وتنزيلات ومقاطع. يعمل على جهازك مباشرة، من دون متصفح ومن دون إنترنت.
 
 ![واجهة رتّب](assets/screenshot.png)
 
@@ -20,11 +20,26 @@
 
 | الوضع | قبل | بعد |
 |---|---|---|
-| أنمي ومسلسلات | `[Group] Naruto - 05 [1080p].mkv` | `Naruto - S01E05.mkv` |
-| ترقيم متسلسل | `IMG_4471 (2).jpg` | `Trip 01.jpg` |
+| ترتيب تلقائي | `Lecture_2.pdf` | `Lecture 02.pdf` |
+| ترقيم متسلسل | `IMG_4471.jpg` | `Trip 01.jpg` |
+| بحث واستبدال | `Report draft.docx` | `Report final.docx` |
 | تنظيف الأسماء | `My.Movie.2019.1080p.x265-GRP.mkv` | `My Movie (2019).mkv` |
+| حلقات ومسلسلات | `[Group] Naruto - 05 [1080p].mkv` | `Naruto - S01E05.mkv` |
 
-في وضع الأنمي:
+**ترتيب تلقائي** هو الوضع الأول، ويناسب أي مجلد:
+
+- يضع مسافات مكان الشرطات السفلية والنقاط، ويحذف أسماء المواقع مثل `[www.site.com]`.
+- يوحّد خانات الأرقام في السلسلة الواحدة: `الدرس 1` و`الدرس 2` و`الدرس 10` تصبح `الدرس 01` و`الدرس 02` و`الدرس 10`.
+- يحذف `(1)` و`- Copy` و`- نسخة` إذا لم يكن في المجلد ملف بالاسم نفسه.
+- لا يغيّر التواريخ والسنوات وأرقام الإصدارات وأسماء صور الكاميرا والرموز مثل `INV-2023-001`.
+- لا يغيّر ملفات البرمجة ولا صفحات الويب المحفوظة، لأن ملفاتها تشير إلى بعضها بالاسم.
+- إذا لم يتأكد أن الأرقام سلسلة، مثل `Windows 7` و`Windows 10`، يعرضها تحت «تحتاج نظرك» ولا يغيّرها إلا إذا حددتها.
+
+**بحث واستبدال** يغيّر كلمة في كل الأسماء، أو يضيف نصا في البداية أو النهاية، أو يغيّر حالة الحروف الإنجليزية. لا يغيّر امتداد الملف.
+
+**تنظيف الأسماء** أقوى من الترتيب التلقائي: يحذف وسوم الجودة واسم فريق الإصدار من كل ملف، ولا يغيّر الأرقام.
+
+**حلقات ومسلسلات**:
 
 - يقرأ الترقيم الإنجليزي والعربي، مثل `S02E03` و`EP07` و`الحلقة ٥`.
 - إذا كان اسم الملف رقما فقط، يأخذ العنوان والموسم من اسم المجلد.
@@ -46,21 +61,34 @@
 
 # Rattib (English)
 
-A Windows desktop app that renames folders and the files inside them with one button. The interface is Arabic. It works
-offline.
+A Windows desktop app that tidies the names of folders and the files inside them with one button: documents, photos,
+courses, music, downloads and videos. The interface is Arabic. It works offline.
 
 Run `Rattib.exe`, pick or drop a folder, check the preview, press the button. Double-click a new name to change it. The
 undo button restores the previous names, including after a restart or a crash.
 
-**Modes.** Anime and series (`Title - S01E05.mkv`), running numbers (`Trip 01.jpg`), and clean names (removes release
-groups, quality tags, dots and underscores).
+**Modes**
+
+| Mode | Before | After |
+|---|---|---|
+| Automatic (default) | `Lecture_2.pdf` | `Lecture 02.pdf` |
+| Running numbers | `IMG_4471.jpg` | `Trip 01.jpg` |
+| Find and replace | `Report draft.docx` | `Report final.docx` |
+| Clean names | `My.Movie.2019.1080p.x265-GRP.mkv` | `My Movie (2019).mkv` |
+| Episodes and series | `[Group] Naruto - 05 [1080p].mkv` | `Naruto - S01E05.mkv` |
+
+The automatic mode fixes separators and spacing, removes site tags and copy leftovers, and gives the numbers of a series
+one width so they sort correctly. It keeps dates, years, versions, camera names and codes such as `INV-2023-001`, and it
+does not touch source code or saved web pages. If it is not sure that numbers form a series, it lists them for you and
+leaves them unticked. Find and replace can also add text at either end and change the case of Latin letters. File
+extensions never change.
 
 **Safety.** Nothing is overwritten or deleted. Conflicts are shown and left alone. Hidden files, unfinished downloads,
 links, program folders and code projects are skipped. Whole drives, Windows, Program Files and the profile root are
 refused. Every step is written to `%LOCALAPPDATA%\Rattib` before the first rename.
 
 **Limits.** Episode titles are dropped from the new name. Titles are read from file and folder names, not looked up
-online. Closing gaps in episode numbers is done by the running-numbers mode, because the anime mode keeps a missing
+online. Closing gaps in episode numbers is done by the running-numbers mode, because the episodes mode keeps a missing
 episode's place.
 
 ## Build

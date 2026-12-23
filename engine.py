@@ -10,8 +10,9 @@ import stat
 import string
 import time
 import unicodedata
+import urllib.parse
 from collections import Counter, defaultdict
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 
 VIDEO = set("mkv mp4 avi m4v mov wmv flv webm ts m2ts mpg mpeg ogm ogv rmvb 3gp vob divx".split())
 # Extensions that can carry a language suffix, like "Show - 05.ar.srt".
@@ -23,6 +24,14 @@ PROGRAM = set("exe dll sys msi lnk url ini bat cmd ps1 reg".split())
 
 # A folder holding one of these is a project: its file names are part of how it works.
 PROJECT = {".git", "package.json", "pyproject.toml", "cargo.toml", "cmakelists.txt"}
+
+# The automatic mode never renames these: other files refer to them by name.
+CODE = set("py js jsx ts tsx css scss html htm php rb go rs c h cc cpp hpp cs java kt swift sh sql lua json xml yml yaml "
+           "toml cfg conf vue sln csproj gd tex bib cue m3u m3u8 torrent".split())
+# In a subfolder, one of these means the whole folder is a project or a saved page.
+SOURCE = CODE - set("html htm json xml torrent cue m3u m3u8 cfg conf yml yaml".split())
+AUDIO = set("mp3 flac m4a aac ogg opus wav wma ac3 aiff alac ape".split())
+ARCHIVE = set("zip rar 7z tar gz iso".split())
 
 MAX_PATH = 259
 HIDDEN = stat.FILE_ATTRIBUTE_HIDDEN | stat.FILE_ATTRIBUTE_SYSTEM
@@ -289,6 +298,146 @@ def parse_folder(name: str):
     return _title(rest), season
 
 
+# --------------------------------------------------------------------------- general names
+
+_DOMAIN = r"(?:www\.)?[a-z0-9-]+(?:\.[a-z0-9-]+)*\.(?:com|net|org|info|io|co|me|tv|cc|to|xyz|site|online|club|ws|sk|ru)"
+SITE = re.compile(rf"(?i)^\s*[\[(]\s*{_DOMAIN}\s*[\])][\s_-]*|[\s_-]*[\[(]\s*{_DOMAIN}\s*[\])]\s*$|"
+                  r"^www\.[a-z0-9-]+(?:\.[a-z0-9-]+)*\.[a-z]{2,6}[\s_-]+")
+# Names given by cameras, phones, scanners and programs. They carry a date or a serial number, so they stay as they are.
+MACHINE = re.compile(
+    r"(?:(?i:IMG|DSC[FN]?|PXL|VID|MVI|PANO|DJI|GOPR|AUD|PTT|FB_IMG|received|signal|scan|snapchat|mmexport|inshot)[-_]?\d"
+    r"|G[HX]\d{6}|[A-Z]{1,5}[-_]?\d{4,}|(?i:WhatsApp |Screen[ _-]?shot|Screen[ _-]?record)|\d{8}[-_]\d{4,6}"
+    r"|(?i:[0-9a-f]{8}-[0-9a-f]{4}-|[0-9a-f]{16,}$))")
+# "INV-2023-001", "CS_101", "2023-01-05"
+CODELIKE = re.compile(r"(?=.*\d)[A-Z0-9]+(?:[-_.][A-Z0-9]+)+$")
+# Numbers that are not a place in a series: dates, times, versions, decimals, years, sizes, long ids.
+LITERAL = re.compile(
+    r"\d{1,4}([-./_])\d{1,2}\1\d{1,4}|(?:19|20)\d\d[-._]\d{1,2}(?!\d)|\d{5,}|(?<!\d)(?:19|20)\d\d(?!\d)|"
+    r"(?i:(?<![^\W\d_])(?:v|ver|version|rev|release|build|نسخه|نسخة|اصدار|إصدار|الاصدار|الإصدار))[\s._]*\d+(?:\.\d+)*|"
+    r"\d+(?:[.:,]\d+)+|\d+\s?[xX×]\s?\d+|\d+\s?[-–]\s?\d+(?!\w)|\d+(?=\s?%)|\d+(?=[^\W\d_])")
+KEYWORD = re.compile(
+    r"(?i)(?:^|[^^\W\d_]*[\W\d_])(?:lectures?|lec|lessons?|chapters?|chap|ch|parts?|pt|units?|weeks?|days?|modules?|mod|"
+    r"sessions?|sections?|sec|volumes?|vol|tracks?|discs?|disks?|episodes?|ep|books?|exercises?|ex|assignments?|hw|homework|"
+    r"labs?|quiz|sheets?|slides?|pages?|seasons?|class|tutorials?|"
+    r"(?:ال)?(?:درس|محاضره|فصل|باب|جزء|وحده|اسبوع|حلقه|يوم|تمرين|واجب|موسم|مجلد|صفحه|كتاب|شيت|سلايد|قسم))$")
+LEFTOVER = re.compile(r"(?i)^(?:copy of|نسخة من) (?P<a>\S.*)$|^(?P<b>.*\S)\s*-\s*(?:copy|نسخة)(?:\s*\((?P<n>\d+)\))?$|"
+                      r"^(?P<c>.*\S)\s?\((?P<m>[1-9])\)$")
+FILE_WORDS = "doc docx pdf xls xlsx ppt pptx txt zip rar mp3 mp4 mkv jpg jpeg png exe apk csv psd".split()
+
+
+def tidy_name(stem: str, tagged=False) -> str:
+    """Careful clean-up for any file: separators, spacing and site tags. Meaningful parts are never removed."""
+    s = BIDI.sub("", unicodedata.normalize("NFC", stem))
+    if " " not in s and re.search(r"%[0-9A-Fa-f]{2}", s):
+        try:
+            s = urllib.parse.unquote(s, errors="strict")
+        except UnicodeDecodeError:
+            pass
+    s = SITE.sub("", s) or s
+    if MACHINE.match(s) or CODELIKE.match(s) or len(re.findall(r"\d(?=[A-Za-z])", s)) > 3 and " " not in s:
+        return sanitize(s) or stem
+    if tagged:  # "[320kbps]", "(FLAC)": a bracket with nothing but quality tags in it
+        s = BRACKET.sub(lambda m: m[0] if re.sub(r"(?i)\d+\s?kbps", "", NOISE.sub("", m[0])).strip("[](){}【】 _-.,") else "", s)
+    if not re.search(r"\s", s):
+        last = s.rpartition(".")[2].casefold()
+        if last not in FILE_WORDS and not re.fullmatch(_DOMAIN, s, re.I) and not re.match(r"(?i)(?:com|org|net|io)\.", s):
+            s = re.sub(r"(?<=[^\W\d_]{2})\.(?=[^\W\d_]{2}|\d{4})", " ", s)
+            s = re.sub(r"(?<=\D(?:19|20)\d\d)\.(?=[^\W\d_]{2})", " ", s)
+        if len(re.findall(r"(?<=[^\W\d_])\+(?=[^\W\d_])", s)) > 1:
+            s = re.sub(r"(?<=[^\W_])\+(?=[^\W_])", " ", s)
+    s = re.sub(r"(?<!\d)((?:19|20)\d\d)_(\d\d)(?:_(\d\d))?(?!\d)",
+               lambda m: "-".join(g for g in m.groups() if g), s)
+    lead = re.match(r"_*", s)[0]  # "_Archive" is a way to keep a folder on top
+    s = lead + re.sub(r"(?<!\d)_|_(?!\d)", " ", s[len(lead):]).strip()
+    s = re.sub(r"\s+", " ", re.sub(r"([(\[])\s+|\s+([)\]])", lambda m: m[1] or m[2], s))
+    s = re.sub(r"\s-\s*$", "", s)
+    return sanitize(s) or stem
+
+
+def _drop_leftovers(names: dict, taken):
+    """Remove "(1)", "- Copy" and "Copy of" where that gives a free name and the number was not counting anything."""
+    found = defaultdict(list)
+    for old, new in names.items():
+        base, number, m = new, "", LEFTOVER.match(new)
+        while m and not MACHINE.match(new):
+            base, number = m["a"] or m["b"] or m["c"], number + (m["n"] or m["m"] or "c")
+            m = LEFTOVER.match(base)
+        if number:
+            found[base.casefold()].append((old, base))
+    used = {n.casefold() for n in names} | {n.casefold() for n in names.values()}
+    for base, group in found.items():
+        if len(group) == 1 and base not in used and not taken(group[0][1]):
+            names[group[0][0]] = group[0][1]
+
+
+def _pad_series(names: dict) -> set:
+    """Give the numbers of a series one width. Returns the names where that is only a guess (see build)."""
+    doubtful = {}
+    for slot in range(4):
+        groups = defaultdict(list)
+        for old, new in names.items():
+            if MACHINE.match(new) or old in doubtful:
+                continue
+            blocked = {i for m in LITERAL.finditer(new) for i in range(*m.span())}
+            spots = [m for m in re.finditer(r"\d{1,4}(?!\w)", new) if m.start() not in blocked
+                     and not (m.start() and new[m.start() - 1].isdigit())]
+            if len(spots) > slot:
+                m = spots[slot]
+                groups[re.sub(r"\d+", "0", new[:m.start()]).casefold().rstrip(" -_.#(")].append((old, new, m))
+        for prefix, group in groups.items():
+            word = bool(KEYWORD.search(prefix.translate(FOLD)))
+            numbers = {int(m[0]) for *_, m in group}
+            counts_up = min(numbers) <= 1 and len(numbers) >= 3
+            closed = [bool(re.match(r"\s*(?:$|[-–—_.:)\],،(\[])", new[m.end():])) for _, new, m in group]
+            same_end = len({new[m.end():].casefold() for _, new, m in group}) == 1
+            if not (word or same_end or not prefix and counts_up):
+                group = [g for g, c in zip(group, closed) if c]
+                numbers = {int(m[0]) for *_, m in group}
+            if len(numbers) < 2:
+                continue
+            width = max(len(str(max(numbers))), max(len(m[0]) for *_, m in group))
+            if all(len(m[0]) == width for *_, m in group):
+                continue
+            span = max(numbers) - min(numbers) + 1
+            code = any(CODELIKE.match(new) or re.fullmatch(r"[A-Z]{1,3}\d+", new) for _, new, _ in group)
+            sure = (min(numbers) <= 1 and len(numbers) >= 3 if code else
+                    word or min(numbers) <= 1 or len(numbers) >= 4 and span <= 2 * len(numbers))
+            if not prefix and not all(closed) and not same_end and span > 2 * len(numbers):
+                sure = False  # "1 Intro, 2 Setup, 10 End" or "2 Guns, 3 Idiots, 12 Angry Men"?
+            if not word and span > 5 * len(numbers):
+                continue  # scattered numbers are not a series
+            mixed = len({m[0][0] in "0123456789" for *_, m in group}) > 1
+            for old, new, m in group:
+                digits = m[0].translate(DIGITS) if mixed else m[0]
+                zero = "0" if digits.isascii() else "٠" if digits[0] in "٠١٢٣٤٥٦٧٨٩" else "۰"
+                padded = new[:m.start()] + digits.rjust(width, zero) + new[m.end():]
+                if sure:
+                    names[old] = padded
+                elif padded != new:
+                    doubtful[old] = padded
+    guesses = {old for old, padded in doubtful.items() if names[old] == old}
+    names.update({old: doubtful[old] for old in guesses})
+    return guesses
+
+
+def auto_names(names: dict, taken=lambda name: False, pad=True) -> set:
+    """names maps each old stem to its tidied stem, and is updated in place. Returns the stems that need a look."""
+    _drop_leftovers(names, taken)
+    return _pad_series(names) if pad else set()
+
+
+def replace_name(stem: str, o: Options) -> str:
+    """Find and replace, then letter case, then prefix and suffix. Empty when nothing is left of the name."""
+    s = re.sub(re.escape(o.find), lambda _: o.replace, stem, flags=re.I) if o.find else stem
+    if o.case == "lower":
+        s = re.sub(r"[A-Za-zÀ-ɏ]+", lambda m: m[0].lower(), s)
+    elif o.case == "title":  # "USA report" keeps USA, "HELLO WORLD" does not stay in capitals
+        shout = s.isupper()
+        s = re.sub(r"(?<!\d)[A-Za-zÀ-ɏ]+(?:['’][A-Za-z]+)?",
+                   lambda m: m[0].capitalize() if shout or m[0].islower() else m[0][0].upper() + m[0][1:], s)
+    return sanitize(o.prefix + s + o.suffix) if s.strip() else ""
+
+
 # --------------------------------------------------------------------------- scan
 
 @dataclass
@@ -413,7 +562,7 @@ def scan(root: str, recursive=True, cancelled=lambda: False, progress=lambda n: 
 
 @dataclass
 class Options:
-    mode: str = "anime"            # anime, sequence, clean
+    mode: str = "auto"             # auto, sequence, replace, clean, anime
     recursive: bool = True
     rename_folders: bool = True
     season_folders: bool = False
@@ -424,6 +573,13 @@ class Options:
     start: int = 1
     digits: int = 2
     by_date: bool = False
+    pad: bool = True               # auto: one width for the numbers of a series
+    episodes: bool = True          # auto: name clearly recognised episodes
+    find: str = ""                 # replace mode
+    replace: str = ""
+    prefix: str = ""
+    suffix: str = ""
+    case: str = ""                 # "", lower, title
 
 
 @dataclass(eq=False)
@@ -432,7 +588,7 @@ class Item:
     dst: str
     is_dir: bool = False
     checked: bool = True
-    doubt: str = ""                # guess, no_episode, no_title
+    doubt: str = ""                # guess, series, no_episode, no_title, no_video, empty
     problem: str = ""              # duplicate, exists, too_long, leader
     leader: Item | None = None     # the video this subtitle follows
     suffix: str = ""               # ".ar.srt"
@@ -447,7 +603,7 @@ class Item:
         if self.result:
             return "done" if self.result == "done" else "failed"
         if not self.changed:
-            return "attention" if self.doubt == "no_title" else "same"
+            return "attention" if self.doubt in ("no_title", "empty") else "same"
         if self.problem:
             return "conflict"
         if not self.checked:
@@ -621,6 +777,72 @@ def _build_anime(sc: Scan, o: Options) -> dict[int, Item]:
     return items
 
 
+def _clear_episode(stem: str) -> bool:
+    """Only what cannot be mistaken for a lecture or a home video: S01E05, "Episode 5", or a tagged release."""
+    if MACHINE.match(stem):
+        return False
+    p = parse(stem)
+    if p.kind == "episode" and (SE.search(stem) or re.search(r"(?i)(?<![^\W_])(?:episode|ep)[\s._]*\d|حلقة", stem)):
+        return True
+    return p.kind in ("episode", "special") and p.sure and _tagged(stem)
+
+
+def _tagged(stem: str) -> bool:
+    return bool(NOISE.search(stem.replace("_", " ")))
+
+
+def _projects(sc: Scan):
+    """Test for folders whose contents refer to each other by name: source code and saved web pages."""
+    source = {e.dir for e in sc.files if ext_of(e.name) in SOURCE}
+
+    @functools.cache
+    def project(folder):
+        return folder != sc.root and folder.startswith(sc.root) and (
+            folder in source or folder.casefold().endswith("_files") or project(os.path.dirname(folder)))
+    return project
+
+
+def _build_auto(sc: Scan, o: Options) -> dict[int, Item]:
+    items: dict[int, Item] = {}
+    if o.episodes:
+        shows = {e.dir for e in sc.files if ext_of(e.name) in VIDEO and _clear_episode(split_name(e.name)[0])}
+        picked = [i for i, e in enumerate(sc.files) if e.dir in shows
+                  and (ext_of(e.name) not in VIDEO or _clear_episode(split_name(e.name)[0]))]
+        made = _build_anime(replace(sc, files=[sc.files[i] for i in picked]), Options(mode="anime"))
+        items = {picked[n]: i for n, i in made.items() if not i.doubt}
+
+    project = _projects(sc)
+    listed = {e.dir for e in sc.files if ext_of(e.name) in ("cue", "m3u", "m3u8")}  # playlists name their tracks
+    by_dir = defaultdict(lambda: defaultdict(list))
+    for i, e in enumerate(sc.files):
+        if i in items:
+            continue
+        ext = ext_of(e.name)
+        if ext in CODE or project(e.dir) or ext in AUDIO and e.dir in listed:
+            items[i] = Item(os.path.join(e.dir, e.name), os.path.join(e.dir, e.name))
+        else:
+            stem, lang, dot_ext = split_name(e.name)
+            by_dir[e.dir][stem].append((i, lang + dot_ext, ext))
+    for folder, stems in by_dir.items():
+        names = {}
+        for stem, rows in stems.items():
+            kinds = {ext for *_, ext in rows}
+            film = kinds & VIDEO and _tagged(stem) and not MACHINE.match(stem)
+            names[stem] = clean_name(stem) if film else tidy_name(stem, bool(kinds & (AUDIO | ARCHIVE | VIDEO)))
+        guesses = auto_names(names, pad=o.pad)
+        for stem, rows in stems.items():
+            lead = None
+            for i, tail, _ in sorted(rows, key=lambda r: r[2] not in VIDEO):
+                item = items[i] = Item(os.path.join(folder, stem + tail), os.path.join(folder, names[stem] + tail))
+                item.src = os.path.join(folder, sc.files[i].name)  # "x [ar].srt" is stored as "x.ar.srt"
+                if stem in guesses:
+                    item.doubt, item.checked = "series", False
+                if lead:
+                    _attach(item, lead, tail)
+                lead = lead or item
+    return items
+
+
 def _build_other(sc: Scan, o: Options) -> dict[int, Item]:
     items: dict[int, Item] = {}
     by_dir = defaultdict(list)
@@ -632,40 +854,65 @@ def _build_other(sc: Scan, o: Options) -> dict[int, Item]:
             groups[row[2].casefold()].append(row)
         ordered = sorted(groups.values(), key=lambda g: (
             min(r[1].mtime for r in g) if o.by_date else 0, natural_key(clean_name(g[0][2])), natural_key(g[0][2])))
-        base = sanitize(o.title.strip()) or clean_name(os.path.basename(folder))
+        base = sanitize(o.title.strip()) or tidy_name(os.path.basename(folder))
         width = max(o.digits, len(str(o.start + len(ordered) - 1)))
         for n, group in enumerate(ordered, o.start):
             group.sort(key=lambda r: ext_of(r[1].name) not in VIDEO)
-            new = f"{base} {n:0{width}d}" if o.mode == "sequence" else clean_name(group[0][2])
+            stem = group[0][2]
+            new = (f"{base} {n:0{width}d}" if o.mode == "sequence" else
+                   replace_name(stem, o) if o.mode == "replace" else clean_name(stem))
             lead = None
-            for i, e, stem, lang, ext in group:
+            for i, e, own, lang, ext in group:
                 src = os.path.join(folder, e.name)
-                item = items[i] = Item(src, os.path.join(folder, sanitize(new) + lang + ext))
-                if lead:
+                item = items[i] = Item(src, os.path.join(folder, sanitize(new) + lang + ext) if new else src)
+                if not new:
+                    item.doubt, item.checked = "empty", False
+                elif lead:
                     _attach(item, lead, lang + ext)
                 lead = lead or item
     return items
 
 
-def build(sc: Scan, o: Options) -> Plan:
-    made = (_build_anime if o.mode == "anime" else _build_other)(sc, o)
-    items = [made[i] for i in sorted(made)]
-    if o.rename_folders:
-        shows = set()  # in anime mode, only folders that lead to a video
-        for e in sc.files:
-            folder = e.dir
-            while ext_of(e.name) in VIDEO and folder not in shows and len(folder) >= len(sc.root):
+def _folder_items(sc: Scan, o: Options):
+    """Rows for the folders themselves."""
+    shows, project = set(), _projects(sc)
+    for e in sc.files:
+        folder = e.dir
+        if ext_of(e.name) in VIDEO and (o.mode == "anime" or _tagged(split_name(e.name)[0])):
+            while folder not in shows and len(folder) >= len(sc.root):
                 shows.add(folder)
                 folder = os.path.dirname(folder)
-        for d in sc.dirs:
-            if d in sc.fixed or o.mode == "anime" and d not in shows:
+    siblings = defaultdict(dict)
+    for d in sc.dirs:
+        parent, name = os.path.split(d)
+        if d in sc.fixed or o.mode == "anime" and d not in shows:
+            continue
+        if o.mode == "anime":
+            season = _pure_season(name)
+            new = f"Season {season:02d}" if season else name if season == 0 or SPECIAL_DIR.match(name) else clean_name(name)
+        elif o.mode == "clean":
+            new = name if SPECIAL_DIR.match(name) else clean_name(name)
+        elif o.mode == "replace":
+            new = replace_name(name, o)
+        else:
+            if project(d):
                 continue
-            name = os.path.basename(d)
-            season = _pure_season(name) if o.mode == "anime" else None
-            new = f"Season {season:02d}" if season else clean_name(name)
-            if season == 0 or SPECIAL_DIR.match(name):
-                new = name
-            items.append(Item(d, os.path.join(os.path.dirname(d), new), is_dir=True))
+            new = clean_name(name) if d in shows and _tagged(name) else tidy_name(name)
+        siblings[parent][name] = new
+    for parent, names in siblings.items():
+        guesses = auto_names(names, lambda n: key(os.path.join(parent, n)) in sc.taken, o.pad) if o.mode == "auto" else ()
+        for name, new in names.items():
+            doubt = "series" if name in guesses else "" if new else "empty"
+            yield Item(os.path.join(parent, name), os.path.join(parent, new or name), is_dir=True, doubt=doubt,
+                       checked=not doubt)
+
+
+def build(sc: Scan, o: Options) -> Plan:
+    made = {"auto": _build_auto, "anime": _build_anime}.get(o.mode, _build_other)(sc, o)
+    items = [made[i] for i in sorted(made)]
+    if o.rename_folders:
+        order = {d: n for n, d in enumerate(sc.dirs)}
+        items += sorted(_folder_items(sc, o), key=lambda i: order[i.src])
     taken = set(sc.taken)
     scanned = {key(d) for d in sc.dirs}
     for folder in {os.path.dirname(i.dst) for i in items} - set(sc.dirs):

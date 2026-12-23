@@ -33,6 +33,7 @@ class Case(unittest.TestCase):
 
     def plan(self, **o):
         o.setdefault("rename_folders", False)
+        o.setdefault("mode", "anime")
         o = Options(**o)
         return build(scan(str(self.root), o.recursive), o)
 
@@ -158,6 +159,116 @@ class Parsing(unittest.TestCase):
         self.assertEqual(sorted(["e10", "e2", "e٣", "E1"], key=natural_key), ["E1", "e2", "e٣", "e10"])
 
 
+class General(Case):
+    """The automatic and the find-and-replace modes on ordinary folders."""
+
+    def auto(self, *names, **o):
+        self.make(*names)
+        p = self.plan(**dict(dict(mode="auto", rename_folders=True), **o))
+        return self.names(p), p
+
+    def same(self, *names):
+        got, p = self.auto(*names)
+        self.assertEqual(got, {})
+        self.assertEqual({i.status for i in p.items}, {"same"})
+
+    def test_course(self):
+        got, p = self.auto("Lecture_1.pdf", "Lecture_2.pdf", "lecture 10.pdf", "Lecture_2.docx", "Week 1/1. Intro.mp4",
+                           "Week 1/2. Setup.mp4", "Week 1/10. End.mp4", "Week 12/a.pdf")
+        self.assertEqual(got, {
+            "Lecture_1.pdf": "Lecture 01.pdf", "Lecture_2.pdf": "Lecture 02.pdf", "Lecture_2.docx": "Lecture 02.docx",
+            "Week 1/1. Intro.mp4": "Week 1/01. Intro.mp4", "Week 1/2. Setup.mp4": "Week 1/02. Setup.mp4",
+            "Week 1": "Week 01"})
+        self.assertIn("Week 01/02. Setup.mp4", self.roundtrip(p))
+
+    def test_arabic_series(self):
+        got, _ = self.auto("الدرس ١.pdf", "الدرس ٢.pdf", "الدرس ١٠.pdf", "الفصل 1.docx", "الفصل ١٢.docx")
+        self.assertEqual(got, {"الدرس ١.pdf": "الدرس ٠١.pdf", "الدرس ٢.pdf": "الدرس ٠٢.pdf",
+                               "الفصل 1.docx": "الفصل 01.docx", "الفصل ١٢.docx": "الفصل 12.docx"})
+
+    def test_bare_numbers_and_two_levels(self):
+        got, _ = self.auto("1.pdf", "2.pdf", "10.pdf", "c/Chapter 1 Lesson 2.pdf", "c/Chapter 2 Lesson 11.pdf")
+        self.assertEqual(got, {"1.pdf": "01.pdf", "2.pdf": "02.pdf",
+                               "c/Chapter 1 Lesson 2.pdf": "c/Chapter 1 Lesson 02.pdf"})
+
+    def test_padding_can_be_off(self):
+        self.assertEqual(self.auto("a_1.pdf", "a_10.pdf", pad=False)[0], {"a_1.pdf": "a 1.pdf", "a_10.pdf": "a 10.pdf"})
+
+    def test_keeps_meaning(self):
+        self.same("_Archive/a.txt", "_notes.txt", "example.com.pdf", "IMG_4471.jpg", "IMG_20230101_120000.jpg", "DSC_0009.JPG", "DSC_0010.JPG", "Screenshot_2023-01-05-12.png",
+                  "WhatsApp Image 2023-01-05 at 1.02.03 PM.jpeg", "20230105_123456.mp4", "INV-2023-001.pdf", "CS_101.pdf",
+                  "app v1.2.10.zip", "app v1.2.9.zip", "Plan v2.docx", "Plan v10.docx", "Budget 2023.xlsx",
+                  "2023-01-05 Notes.txt", "Mr. Smith.docx", "Node.js guide.pdf", "state-of-the-art.pdf", "[Draft] Plan.docx",
+                  "Top 5 tips.pdf", "Top 10 songs.pdf", "pages 1-9.pdf", "pages 10-19.pdf", "5mm.stl", "10mm.stl",
+                  "3f2504e0-4f89-11d3-9a0c-0305e82c3301.dat", "DVD list.xlsx", "MP3 guide.pdf")
+
+    def test_separators_and_junk(self):
+        got, _ = self.auto("John.Smith.CV.pdf", "meeting__notes_final .docx", "[www.site.com] Big_Book.pdf",
+                           "Calculus (z-lib.org).pdf", "My%20Summer%20Plan.txt", "report_2023_01_05.pdf", "Song_Name [320kbps].mp3")
+        self.assertEqual(set(got.values()), {"John Smith CV.pdf", "meeting notes final.docx", "Big Book.pdf", "Calculus.pdf",
+                                             "My Summer Plan.txt", "report 2023-01-05.pdf", "Song Name.mp3"})
+
+    def test_copy_leftovers(self):
+        got, p = self.auto("Bill (1).pdf", "Plan - Copy.docx", "Copy of Map.png", "خطة - نسخة.docx", "Old.pdf", "Old (1).pdf",
+                           "Trip (1).jpg", "Trip (2).png", "Folder (1)/a.txt")
+        self.assertEqual(got, {"Bill (1).pdf": "Bill.pdf", "Plan - Copy.docx": "Plan.docx", "Copy of Map.png": "Map.png",
+                               "خطة - نسخة.docx": "خطة.docx", "Folder (1)": "Folder"})
+        self.roundtrip(p)
+
+    def test_unsure_series_needs_attention(self):
+        got, p = self.auto("Windows 7.txt", "Windows 10.txt")
+        self.assertEqual(got, {})
+        self.assertEqual(self.status(p, "Windows 7.txt"), ("attention", "series"))
+
+    def test_titles_that_start_with_a_number(self):
+        got, _ = self.auto("1 Night.mp4", "2 Guns.mp4", "3 Idiots.mp4", "12 Angry Men.mp4")
+        self.assertEqual(got, {})
+        got, _ = self.auto(*(f"c/{n} Topic {chr(64 + n)}.pdf" for n in range(1, 11)))
+        self.assertEqual(got["c/2 Topic B.pdf"], "c/02 Topic B.pdf")
+
+    def test_videos(self):
+        got, _ = self.auto("tv/Show.S01E02.1080p.mkv", "tv/Show.S01E02.1080p.ar.srt", "tv/[G] Other - 03 [1080p].mkv",
+                           "Some.Movie.2019.1080p.x265-GRP.mkv", "course/Python - 1.mp4", "course/Python - 10.mp4",
+                           "home/VID_20230101_120000.mp4", "home/Birthday_2023.mp4")
+        self.assertEqual(got, {
+            "tv/Show.S01E02.1080p.mkv": "tv/Show - S01E02.mkv", "tv/Show.S01E02.1080p.ar.srt": "tv/Show - S01E02.ar.srt",
+            "tv/[G] Other - 03 [1080p].mkv": "tv/Other - S01E03.mkv",
+            "Some.Movie.2019.1080p.x265-GRP.mkv": "Some Movie (2019).mkv",
+            "course/Python - 1.mp4": "course/Python - 01.mp4", "home/Birthday_2023.mp4": "home/Birthday 2023.mp4"})
+        self.assertNotIn("tv/Show - S01E02.mkv", self.auto(episodes=False)[0].values())
+
+    def test_linked_files_stay(self):
+        self.same("my_script.py", "saved_page.html", "saved_page_files/some_image.png", "site_x/style.css", "site_x/my_logo.png",
+                  "site_x/img/big_photo.png", "Album/my_song.mp3", "Album/list.cue")
+
+    def test_auto_is_stable(self):
+        self.auto("Lecture_1.pdf", "Lecture_10.pdf", "Bill (1).pdf", "x_y/a.b.c.txt", "Show.S01E02.720p.mkv", "My.Movie.2010.720p.mkv",
+                  "الدرس ١.pdf", "الدرس ١٠.pdf", "[www.a.com] b_c.zip")
+        r = apply(self.plan(mode="auto", rename_folders=True), self.log)
+        self.assertTrue(r.done)
+        self.assertEqual(self.names(self.plan(mode="auto", rename_folders=True)), {})
+
+    def replaced(self, stem, **o):
+        return engine.replace_name(stem, Options(mode="replace", **o))
+
+    def test_replace(self):
+        self.assertEqual(self.replaced("Report DRAFT a.b", find="draft", replace="final"), "Report final a.b")
+        self.assertEqual(self.replaced("a+b (1)", find="+", replace=r"\1"), "a-1b (1)")
+        self.assertEqual(self.replaced("x", prefix="2024 ", suffix=" - old"), "2024 x - old")
+        self.assertEqual(self.replaced("HELLO WORLD", case="title"), "Hello World")
+        self.assertEqual(self.replaced("the USA report 1080p, don't", case="title"), "The USA Report 1080p, Don't")
+        self.assertEqual(self.replaced("My File درس", case="lower"), "my file درس")
+        self.assertEqual(self.replaced("draft", find="draft"), "")
+
+    def test_replace_plan(self):
+        self.make("a txt.txt", "txt.txt", "MIX.JPG", "sub txt/b.ar.srt")
+        p = self.plan(mode="replace", find="txt", replace="", suffix="!", case="lower", rename_folders=True)
+        self.assertEqual(self.names(p), {"a txt.txt": "a !.txt", "MIX.JPG": "mix!.JPG", "sub txt/b.ar.srt": "sub txt/b!.ar.srt",
+                                         "sub txt": "sub !", ".": "../show!"})
+        self.assertEqual(self.status(p, "txt.txt"), ("attention", "empty"))
+        self.assertEqual(self.names(self.plan(mode="replace")), {})
+
+
 class Planning(Case):
     def test_anime_and_sidecars(self):
         self.make("[G] Title - 05 (1080p) [A1B2C3D4].mkv", "[G] Title - 05 (1080p) [A1B2C3D4].ar.srt",
@@ -260,14 +371,17 @@ class Planning(Case):
         """Any mix of names and options: the preview is exactly what happens, nothing is lost, undo restores all."""
         rnd = random.Random(5)
         folders = ["", "S1/", "Season 2/", "[G] A_B [1080p]/", "[G] A_B [1080p]/S2/", "A B/", "OVA/", "Specials/", "x.y/z_w/"]
-        stems = ["[G] A - {}", "a - {}", "A.S02E{}.1080p", "{}", "A - S01E{}", "A {}", "B_{}_[720p]", "الحلقة {}", "A OVA {}",
+        stems = ["[G] A - {}", "a - {}", "A.S02E{}.1080p", "{}", "A - S01E{}", "A {}", "B_{}_[720p]", "الحلقة {}", "A OVA {}", "Lecture_{}",
+                 "Notes ({})", "Copy of x {}",
                  "A - {}v2", "a_{}"]
-        for n in range(60):
+        for n in range(90):
             self.root = self.root.parent / f"r{n}" / rnd.choice(["Show", "[G] My_Show [BD]"])
             self.root.mkdir(parents=True)
             self.make(*{rnd.choice(folders) + rnd.choice(stems).format(rnd.choice(["01", "2", "3", "12.5", "14"]))
                         + rnd.choice([".mkv", ".mkv", ".mp4", ".ar.srt", ".srt", ".txt", ".MKV"]) for _ in range(25)})
-            o = dict(mode=rnd.choice(["anime", "anime", "sequence", "clean"]), style=rnd.choice(["full", "plain", "short"]),
+            o = dict(mode=rnd.choice(["auto", "auto", "anime", "sequence", "clean", "replace"]),
+                     find=rnd.choice(["", "a", "01"]), replace=rnd.choice(["", "Z "]), prefix=rnd.choice(["", "p "]),
+                     case=rnd.choice(["", "lower", "title"]), style=rnd.choice(["full", "plain", "short"]),
                      recursive=rnd.random() < .8)
             o |= {k: rnd.random() < .5 for k in ("rename_folders", "season_folders", "renumber", "by_date")}
             with self.subTest(n=n, **o):

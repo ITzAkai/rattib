@@ -48,7 +48,7 @@ QPushButton#primary:pressed {{ background: #CC8D2E; border-color: #CC8D2E; }}
 QPushButton#primary:focus {{ border: 2px solid {TEXT}; }}
 QPushButton#primary:disabled {{ background: {RAISED}; color: {MUTED}; border: 1px solid {LINE}; font-weight: 400; }}
 
-QPushButton#mode {{ background: transparent; border: 1px solid transparent; padding: 0; min-height: 54px; }}
+QPushButton#mode {{ background: transparent; border: 1px solid transparent; padding: 0; min-height: 41px; }}
 QPushButton#mode:hover {{ background: #22262D; }}
 QPushButton#mode:pressed {{ background: {PRESSED}; }}
 QPushButton#mode:checked {{ background: {RAISED}; border-color: {LINE}; }}

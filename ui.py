@@ -33,6 +33,8 @@ REASON = {  # short text for the table, full sentence for the tooltip
     "too_long": ("أطول من المسموح", "الاسم أو المسار أطول مما يقبله ويندوز. اختصر الاسم."),
     "leader": ("مع الفيديو", "هذا الملف يتبع فيديو متعارضا، فبقي الاثنان على اسميهما."),
     "guess": ("رقم غير مؤكد", "قد يكون الرقم جزءا من العنوان. حدده إذا كان رقم الحلقة صحيحا."),
+    "series": ("تسلسل غير مؤكد", "قد لا تكون هذه الأرقام تسلسلا. حدده إذا أردت توحيد عدد الخانات."),
+    "empty": ("بلا اسم", "لن يبقى من الاسم شيء بعد الاستبدال، فتركته كما هو."),
     "no_episode": ("بلا رقم حلقة", "لم أجد رقم حلقة، فالاسم المقترح تنظيف فقط."),
     "no_title": ("ينقصه العنوان", "الملف رقم فقط ولا يدل المجلد على العمل. اكتب اسم العمل في الخيارات."),
     "no_video": ("ترجمة بلا فيديو", "لم أجد فيديو واحدا يطابق هذه الترجمة."),
@@ -41,13 +43,15 @@ REASON = {  # short text for the table, full sentence for the tooltip
     "missing": ("لم يعد موجودا", "نقل الملف أو حذف بعد فحص المجلد.")}
 REFUSED = {
     "not_folder": ("هذا ليس مجلدا", "اختر مجلدا موجودا على جهازك."),
-    "drive_root": ("لا أعدل قرصا كاملا", "اختر مجلدا داخل القرص، مثل مجلد الأنمي أو التنزيلات."),
+    "drive_root": ("لا أعدل قرصا كاملا", "اختر مجلدا داخل القرص، مثل مجلد الصور أو التنزيلات."),
     "system": ("هذا مجلد يخص النظام أو البرامج", "تغيير الأسماء هنا قد يعطل ويندوز أو برامجك. اختر مجلدا من ملفاتك."),
     "profile": ("هذا مجلد حسابك كاملا", "اختر مجلدا داخله، مثل التنزيلات أو الفيديو.")}
-MODES = [
-    ("anime", "أنمي ومسلسلات", "العنوان والموسم ورقم الحلقة", "[Group] Naruto - 05 [1080p].mkv", "Naruto - S01E05.mkv"),
-    ("sequence", "ترقيم متسلسل", "اسم واحد ورقم يزيد", "IMG_4471 (2).jpg", "Trip 01.jpg"),
-    ("clean", "تنظيف الأسماء", "حذف وسوم الجودة والنقاط", "My.Movie.2019.1080p.x265-GRP.mkv", "My Movie (2019).mkv")]
+MODES = [  # key, name, what it does, example before and after
+    ("auto", "ترتيب تلقائي", "أسماء نظيفة وأرقام مرتبة", "Lecture_2.pdf", "Lecture 02.pdf"),
+    ("sequence", "ترقيم متسلسل", "اسم واحد ورقم يزيد", "IMG_4471.jpg", "Trip 01.jpg"),
+    ("replace", "بحث واستبدال", "غيّر كلمة أو أضف نصا", "Report draft.docx", "Report final.docx"),
+    ("clean", "تنظيف الأسماء", "حذف وسوم الجودة والتحميل", "My.Movie.2019.1080p.x265-GRP.mkv", "My Movie (2019).mkv"),
+    ("anime", "حلقات ومسلسلات", "العنوان والموسم والحلقة", "[Group] Naruto - 05 [1080p].mkv", "Naruto - S01E05.mkv")]
 
 
 def count(n: int, one="عنصر واحد", two="عنصرين", few="عناصر", many="عنصرا", hundred="عنصر") -> str:
@@ -202,7 +206,7 @@ class ModeRow(QPushButton):
         self.setAccessibleName(f"{title}: {text}")
         self.setCursor(Qt.CursorShape.PointingHandCursor)
         box = QVBoxLayout(self)
-        box.setContentsMargins(12, 6, 16, 8)
+        box.setContentsMargins(12, 1, 16, 2)
         box.setSpacing(0)
         for w in (label(title, "modename"), label(text, "muted")):
             w.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
@@ -215,7 +219,7 @@ class ModeRow(QPushButton):
             p.setRenderHint(QPainter.RenderHint.Antialiasing)
             p.setPen(Qt.PenStyle.NoPen)
             p.setBrush(QColor(T.ACCENT))
-            p.drawRoundedRect(QRectF(self.width() - 7, 14, 3, self.height() - 28), 1.5, 1.5)
+            p.drawRoundedRect(QRectF(self.width() - 7, 9, 3, self.height() - 18), 1.5, 1.5)
 
 
 class Stepper(QFrame):
@@ -749,8 +753,8 @@ class Window(QMainWindow):
         body = QWidget(objectName="sidebody")
         area.setWidget(body)
         col = QVBoxLayout(body)
-        col.setContentsMargins(16, 16, 16, 16)
-        col.setSpacing(4)
+        col.setContentsMargins(16, 12, 16, 12)
+        col.setSpacing(2)
 
         self.modes = QButtonGroup(self)
         for n, (_, title, text, *_x) in enumerate(MODES):
@@ -763,9 +767,9 @@ class Window(QMainWindow):
         def rule():
             line = QFrame(objectName="rule")
             line.setFixedHeight(1)
-            col.addSpacing(8)
+            col.addSpacing(6)
             col.addWidget(line)
-            col.addSpacing(8)
+            col.addSpacing(6)
 
         def field(text, widget, gap=4):
             w = QWidget()
@@ -804,12 +808,42 @@ class Window(QMainWindow):
             return s
 
         rule()
-        self.option_pages = []
-        # anime
-        page = QWidget()
-        v = QVBoxLayout(page)
-        v.setContentsMargins(0, 0, 0, 0)
-        v.setSpacing(12)
+        self.option_pages = {}
+
+        def options_page(name, gap=10):
+            page = self.option_pages[name] = QWidget()
+            v = QVBoxLayout(page)
+            v.setContentsMargins(0, 0, 0, 0)
+            v.setSpacing(gap)
+            col.addWidget(page)
+            return v
+
+        v = options_page("auto", 2)
+        self.pad = Toggle("وحّد عدد خانات الأرقام", tip="1 و2 و10 تصبح 01 و02 و10، فتترتب كما تتوقع.")
+        self.episodes = Toggle("سمّ حلقات المسلسلات المعروفة", tip="مثل Show - S01E05. الفيديو العادي لا يتأثر.")
+        for b in (self.pad, self.episodes):
+            b.setChecked(True)
+            b.toggled.connect(self.changed)
+            v.addWidget(b)
+        note = label("التواريخ والسنوات وأرقام الإصدارات وأسماء صور الكاميرا تبقى كما هي.", "muted", wrap=True)
+        v.addSpacing(4)
+        v.addWidget(note)
+
+        v = options_page("replace")
+        self.find = edit("كلمة أو جزء من الاسم", "ابحث عن")
+        self.replacement = edit("اتركه فارغا للحذف", "استبدله بـ")
+        self.prefix, self.suffix = edit("", "أضف في البداية"), edit("", "أضف في النهاية")
+        v.addWidget(field("ابحث عن", self.find))
+        v.addWidget(field("استبدله بـ", self.replacement))
+        two = QHBoxLayout()
+        two.setSpacing(12)
+        two.addWidget(field("أضف في البداية", self.prefix))
+        two.addWidget(field("أضف في النهاية", self.suffix))
+        v.addLayout(two)
+        cases, self.case = toggles("كما هي", "small letters", "Title Case")
+        v.addWidget(field("الحروف الإنجليزية", cases, 2))
+
+        v = options_page("anime", 7)
         styles, self.styles = toggles("Title - S01E05", "Title - 05", "S01E05", mono=True)
         v.addWidget(field("شكل الاسم", styles, 2))
         self.title = edit("من اسم الملف أو المجلد", "اسم العمل")
@@ -833,12 +867,8 @@ class Window(QMainWindow):
         again.addWidget(self.renumber, 1)
         again.addWidget(self.start)
         v.addLayout(again)
-        self.option_pages.append(page)
-        # sequence
-        page = QWidget()
-        v = QVBoxLayout(page)
-        v.setContentsMargins(0, 0, 0, 0)
-        v.setSpacing(12)
+
+        v = options_page("sequence")
         self.base = edit("اسم المجلد", "الاسم الأساسي")
         v.addWidget(field("الاسم الأساسي", self.base))
         order, self.order = toggles("حسب الاسم", "حسب تاريخ التعديل")
@@ -850,16 +880,9 @@ class Window(QMainWindow):
         two.addWidget(field("أول رقم", self.seq_start))
         two.addWidget(field("خانات الرقم", self.seq_digits))
         v.addLayout(two)
-        self.option_pages.append(page)
-        # clean
-        page = QWidget()
-        v = QVBoxLayout(page)
-        v.setContentsMargins(0, 0, 0, 0)
-        v.setSpacing(4)
-        v.addWidget(label("يحذف اسم فريق الإصدار ووسوم الجودة والصوت، ويضع مسافات مكان النقاط والشرطات السفلية.", "muted", wrap=True))
-        self.option_pages.append(page)
-        for page in self.option_pages:
-            col.addWidget(page)
+
+        v = options_page("clean")
+        v.addWidget(label("أقوى من الترتيب التلقائي: يحذف من كل ملف ما بين القوسين في أول الاسم ووسوم الجودة والصوت، ولا يغيّر الأرقام.", "muted", wrap=True))
 
         rule()
         self.recursive = Toggle("المجلدات الفرعية أيضا")
@@ -880,7 +903,7 @@ class Window(QMainWindow):
         col.setSpacing(8)
         col.addStretch(1)
         col.addWidget(label("أفلت مجلدا هنا", "h1"), 0, CENTER)
-        text = label("يرتب أسماء الحلقات بالموسم والرقم، أو يرقم الملفات بالتسلسل، أو ينظف الأسماء من الزوائد.",
+        text = label("يرتب أسماء الملفات والمجلدات من أي نوع: مستندات وصور ودروس ومقاطع. ترى الأسماء الجديدة قبل تطبيقها.",
                      "body", wrap=True)
         text.setAlignment(CENTER)
         col.addWidget(text)
@@ -901,7 +924,7 @@ class Window(QMainWindow):
         for n, text in enumerate(("", "قبل", "بعد")):
             w = label(text, "muted")
             w.setAlignment(ABS_LEFT)
-            w.setFixedHeight(28)
+            w.setFixedHeight(26)
             grid.addWidget(w, 0, n)
         for n, (_, title, _t, before, after) in enumerate(MODES):
             line = QFrame(objectName="rule")
@@ -909,7 +932,7 @@ class Window(QMainWindow):
             grid.addWidget(line, n * 2 + 1, 0, 1, 3)
             for c, (text, name) in enumerate(((title, "modename"), (before, "monomuted"), (after, "mono"))):
                 w = label(text, name)
-                w.setFixedHeight(40)
+                w.setFixedHeight(36)
                 if c:
                     w.setLayoutDirection(LTR)
                     w.setAlignment(ABS_LEFT)
@@ -1004,8 +1027,14 @@ class Window(QMainWindow):
 
     # ---- choosing and scanning
 
+    def mode(self):
+        return MODES[self.modes.checkedId()][0]
+
+    def set_mode(self, name):
+        self.modes.button([m[0] for m in MODES].index(name)).setChecked(True)
+
     def options(self):
-        mode = MODES[self.modes.checkedId()][0]
+        mode = self.mode()
         seq = mode == "sequence"
         return engine.Options(
             mode=mode, recursive=self.recursive.isChecked(), rename_folders=self.folders.isChecked(),
@@ -1013,13 +1042,17 @@ class Window(QMainWindow):
             title=self.base.text() if seq else self.title.text(), style=("full", "plain", "short")[self.styles.checkedId()],
             season=self.season.value(), renumber=self.renumber.isChecked(),
             start=(self.seq_start if seq else self.start).value(),
-            digits=(self.seq_digits if seq else self.digits).value(), by_date=self.order.checkedId() == 1)
+            digits=(self.seq_digits if seq else self.digits).value(), by_date=self.order.checkedId() == 1,
+            pad=self.pad.isChecked(), episodes=self.episodes.isChecked(), find=self.find.text(),
+            replace=self.replacement.text(), prefix=self.prefix.text(), suffix=self.suffix.text(),
+            case=("", "lower", "title")[self.case.checkedId()])
 
     def mode_changed(self):
-        for n, page in enumerate(self.option_pages):
-            page.setVisible(n == self.modes.checkedId())
-        self.seasons.setVisible(self.modes.checkedId() == 0)
+        for name, page in self.option_pages.items():
+            page.setVisible(name == self.mode())
+        self.seasons.setVisible(self.mode() == "anime")
         self.edits.clear()
+        self.table.scrollToTop()
         self.changed()
 
     def changed(self, *_):
@@ -1110,12 +1143,13 @@ class Window(QMainWindow):
             return  # a cancelled scan that finished anyway
         self.job, self.plan = None, plan
         if not any(not i.is_dir for i in plan.items) and not plan.active():
-            text = "لا توجد فيه ملفات فيديو أو ترجمة. جرّب وضعا آخر أو اختر مجلدا غيره." \
-                if self.modes.checkedId() == 0 else "لا توجد فيه ملفات يمكن تسميتها."
+            text = "لا توجد فيه ملفات فيديو أو ترجمة. جرّب الترتيب التلقائي أو اختر مجلدا غيره." \
+                if self.mode() == "anime" else "لا توجد فيه ملفات يمكن تسميتها."
             if plan.skipped:
                 text += f" تجاوزت {files(plan.skipped)} لأنها مخفية أو تخص برامج أو لم يكتمل تنزيلها."
             self.message("لا يوجد ما يمكن ترتيبه", text, "اختر مجلدا آخر", self.choose)
-        elif all(i.status == "same" for i in plan.items) and not self.show_tidy and not self.banner_after:
+        elif all(i.status == "same" for i in plan.items) and not self.show_tidy and not self.banner_after \
+                and self.mode() != "replace":
             n = sum(not i.is_dir for i in plan.items)
             self.message("كل الأسماء مرتبة", f"فحصت {files(n)} ولا يحتاج أي منها إلى تغيير.", "اعرض الملفات", self.show_files)
         else:
@@ -1224,7 +1258,9 @@ class Window(QMainWindow):
         elif not self.applied:
             left = {i.status for i in items}
             reason = ("حل التعارض أولا" if "conflict" in left else "حدد ملفا واحدا على الأقل"
-                      if left & {"off", "attention"} else "لا يوجد اسم يحتاج إلى تغيير")
+                      if left & {"off", "attention"} else
+                      ("لا يوجد اسم مطابق" if self.find.text() else "اكتب ما تبحث عنه أو ما تضيفه")
+                      if self.mode() == "replace" else "لا يوجد اسم يحتاج إلى تغيير")
         self.note.setText(reason)
         self.retry = self.applied and any(i.status == "failed" for i in items) and not self.busy and not waiting
         self.apply_button.setText("افحص المجلد من جديد" if self.retry else
@@ -1370,7 +1406,7 @@ def wait(app, ready, seconds=60):
         time.sleep(.005)
 
 
-def selftest(app, folder, report):
+def selftest(app, folder, report, mode="auto"):
     """Open, apply and undo through the window, and write what happened to a JSON file."""
     def tree(root):
         return sorted(os.path.relpath(os.path.join(d, n), root) for d, a, b in os.walk(root) for n in a + b)
@@ -1379,7 +1415,8 @@ def selftest(app, folder, report):
     w.setAttribute(Qt.WidgetAttribute.WA_ShowWithoutActivating)
     w.move(-6000, 0)
     w.show()
-    out = {"before": tree(folder)}
+    w.set_mode(mode)
+    out = {"mode": mode, "before": tree(folder)}
     try:
         w.open(folder)
         wait(app, lambda: w.plan and not w.job)
@@ -1403,7 +1440,7 @@ def selftest(app, folder, report):
 def main(argv):
     app = make_app(argv[:1])
     if argv[1:2] == ["--selftest"]:
-        return selftest(app, os.path.realpath(argv[2]), os.path.abspath(argv[3]))
+        return selftest(app, os.path.realpath(argv[2]), os.path.abspath(argv[3]), *argv[4:5])
     w = Window()
     w.show()
     if len(argv) > 1 and os.path.isdir(argv[1]):  # a folder dropped on the exe
